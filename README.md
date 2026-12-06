@@ -97,3 +97,19 @@
 ### متابعة اختبار Gemini على الإنتاج
 
 نجح نشر دمج مساري وتسجيل الدخول والمزامنة. كشف اختبار سؤال فعلي أن مسار Interactions السابق ينتهي بمهلة انتظار دون إجابة؛ لذلك أصبح الاتصال يستخدم `models.generateContentStream` مع قراءة `chunk.text` وإلغاء إعادة المحاولة التلقائية الطويلة (`attempts: 1`) حتى تظهر أخطاء الحصة أو الصلاحيات سريعًا. يظل التحقق النهائي مرهونًا بإعادة الاختبار على النشر الجديد.
+
+## Learning Studio — 6 December 2026
+
+- New private source library (PDF/TXT/MD/JPG/PNG/WebP), page-preserving text extraction, editable OCR review, keyword retrieval scoped to the authenticated owner. PDFs: 100 pages / 120k extracted characters; scanned PDF OCR: 10 pages per batch. Mixed PDFs show sparse pages for manual review. OCR is approximate and never silently treated as authoritative.
+- Structured source-grounded study packs with summaries, quizzes, flashcards and validated page references. Pack generation covers up to the first 60k characters; chat retrieval selects up to 8 pages / 20k characters. Displayed references are provenance markers, not independent fact checking.
+- Actual downloadable PDF/DOCX/PPTX/XLSX artifacts, separate PDF answer key and Excel answer sheet with formulas. Cairo embedded in PDF; Office files use Cairo if installed. PDF export handles common math notation as text; complex LaTeX is rendered in the web app and is not guaranteed in Office/PDF exports.
+- Persisted job states with optimistic claims, three attempts, bounded processing via Next `after` (300s route limit), recovery on returning to the library after a stale claim. This is resumable work, not an always-on worker; provider outages can fail a job. No automatic unlimited retries or paid external services added.
+- Wrong quiz answers create deduplicated mistake entries and next-day review tasks. Tutor mode asks for an attempt before revealing solutions; optional progress personalization uses only a bounded summary of the user's study records. Deep mode uses GEMINI_REASONING_MODEL when set, otherwise the main model with higher reasoning.
+- KaTeX web math, source context selection, private artifact links lasting 120s, structured usage/latency logs without prompt text or credentials. Explicit file requests in chat can start artifact jobs; an export button is always available as a fallback.
+- Workspace writes skip unchanged payloads, keep a local recovery snapshot on failed saves, retain pending changes for retry, and continue rejecting stale-device overwrites. Local backups are scoped to the account and must not be treated as shared-device encryption.
+
+Apply `supabase/learning.sql` once for new tables and storage policies. In the linked production project this migration was applied during implementation. No service-role key is required; server jobs run with the user's authenticated permissions. Existing signup email delivery restrictions remain until an SMTP provider is configured.
+
+Limits: 30 documents/account, 150 saved jobs/account, 8 new jobs/15min, 10MB source/artifact, 5MB individual image. File creation from chat is limited to 16k text characters; edit content in the library before exporting a longer document in parts. No guaranteed perfect handwriting transcription or automatic correctness guarantee. For complex research, verify sources and calculations before submission.
+
+Validation commands: `npm run check`, `npm run test:study`, `npm run test:learning`, `npm run build`. Learning tests create sample artifacts only under ignored `qa-output/`. Database isolation was checked in rolled-back transactions using two test users; owner-only documents/jobs and blocked cross-user updates passed. Security advisor reports existing leaked-password protection disabled; no RLS warnings for these additions.
