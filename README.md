@@ -119,3 +119,17 @@ Production checks: all four export jobs completed and the private PDF download s
 Default routing now uses gemini-3.5-flash-lite for fast chat/source parsing and gemini-3.8-flash for deep mode, matching their documented roles. GEMINI_MODEL/GEMINI_REASONING_MODEL override these defaults. Upstream deadlines on the main Flash path motivated this separation; generation quality still requires reviewing source-grounded answers.
 
 Live verification: image OCR and a source-grounded chat response succeeded; chat server metrics showed ~0.56s to first text / ~1.03s generation on the sampled Flash-Lite request, while browser UI measured ~4s end-to-end. A natural-language PDF request created a completed private PDF job. Pack provider requests now use a portable schema subset, with full local validation retained.
+
+## Coaching update — 6 December 2026
+
+Source reader opens extracted pages and private originals, remembers reading position per account/device, and highlights the closest linguistic passage (not proof of correctness). New chat citations are linked only to the source used for that reply.
+
+Learning Studio offers practice, five-question adaptive diagnostics, and timed exam simulations. Choice/boolean/numeric answers are scored locally; written answers require manual comparison and are excluded from the automatic denominator. Arabic numerals, decimals and simple fractions are supported; numeric units are displayed separately. Exam expiry uses an absolute deadline retained on the current device. The diagnostic is a small-sample suggestion, with a user-selectable generation level. First reports are saved privately to the account; attempts on the current device can be resumed. Reports are personal learning records, not tamper-proof school assessments. Wrong objective answers create deduplicated revision tasks in Masari.
+
+The solution coach reviews numbered student steps, laws, units and the first supported error, requesting clarification when necessary. This is model-based review, not independent calculator verification. Images must be extracted through the existing OCR flow and manually reviewed/copied into the solution form.
+
+A section editor previews content before creating a fresh PDF/Word/PowerPoint/Excel artifact; AI rewrites are explicit proposals requiring an Apply action. The preview does not guarantee identical pagination. Active flashcards request a written recall attempt or an explicit forgot action before revealing the answer; forgot uses the lowest review grade.
+
+Identical source study packs can reuse completed results using a content/model/version fingerprint. Private usage history records successful generation metadata, not currency estimates or a provider billing statement. Metrics begin with this update, are limited to 500 records over 30 days, and may omit unavailable provider counts.
+
+Database additions: `supabase/coaching.sql` and `supabase/assessment-results.sql`; both applied to the linked production project. Owner RLS is enabled on usage and reports. Tests: 8 study/stream/auth, 4 source/artifact tests, 7 coaching tests (`node --import tsx --test tests/coaching.test.ts`), TypeScript and production build.
