@@ -117,3 +117,5 @@ Validation commands: `npm run check`, `npm run test:study`, `npm run test:learni
 Production checks: all four export jobs completed and the private PDF download succeeded. Initial pack generation hit an upstream deadline; pack/OCR generation now streams with LOW reasoning and a bounded output budget.
 
 Default routing now uses gemini-3.5-flash-lite for fast chat/source parsing and gemini-3.8-flash for deep mode, matching their documented roles. GEMINI_MODEL/GEMINI_REASONING_MODEL override these defaults. Upstream deadlines on the main Flash path motivated this separation; generation quality still requires reviewing source-grounded answers.
+
+Live verification: image OCR and a source-grounded chat response succeeded; chat server metrics showed ~0.56s to first text / ~1.03s generation on the sampled Flash-Lite request, while browser UI measured ~4s end-to-end. A natural-language PDF request created a completed private PDF job. Pack provider requests now use a portable schema subset, with full local validation retained.
