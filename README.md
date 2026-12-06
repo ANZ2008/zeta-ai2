@@ -115,3 +115,5 @@ Limits: 30 documents/account, 150 saved jobs/account, 8 new jobs/15min, 10MB sou
 Validation commands: `npm run check`, `npm run test:study`, `npm run test:learning`, `npm run build`. Learning tests create sample artifacts only under ignored `qa-output/`. Database isolation was checked in rolled-back transactions using two test users; owner-only documents/jobs and blocked cross-user updates passed. Security advisor reports existing leaked-password protection disabled; no RLS warnings for these additions.
 
 Production checks: all four export jobs completed and the private PDF download succeeded. Initial pack generation hit an upstream deadline; pack/OCR generation now streams with LOW reasoning and a bounded output budget.
+
+Default routing now uses gemini-3.5-flash-lite for fast chat/source parsing and gemini-3.8-flash for deep mode, matching their documented roles. GEMINI_MODEL/GEMINI_REASONING_MODEL override these defaults. Upstream deadlines on the main Flash path motivated this separation; generation quality still requires reviewing source-grounded answers.
