@@ -113,3 +113,5 @@ Apply `supabase/learning.sql` once for new tables and storage policies. In the l
 Limits: 30 documents/account, 150 saved jobs/account, 8 new jobs/15min, 10MB source/artifact, 5MB individual image. File creation from chat is limited to 16k text characters; edit content in the library before exporting a longer document in parts. No guaranteed perfect handwriting transcription or automatic correctness guarantee. For complex research, verify sources and calculations before submission.
 
 Validation commands: `npm run check`, `npm run test:study`, `npm run test:learning`, `npm run build`. Learning tests create sample artifacts only under ignored `qa-output/`. Database isolation was checked in rolled-back transactions using two test users; owner-only documents/jobs and blocked cross-user updates passed. Security advisor reports existing leaked-password protection disabled; no RLS warnings for these additions.
+
+Production checks: all four export jobs completed and the private PDF download succeeded. Initial pack generation hit an upstream deadline; pack/OCR generation now streams with LOW reasoning and a bounded output budget.
