@@ -24,6 +24,7 @@ const WINDOW_MS = 60_000;
 const REQUESTS_PER_WINDOW = 12;
 const MAX_MESSAGE_LENGTH = 20_000;
 const MAX_CONTEXT_LENGTH = 18_000;
+const GEMINI_RETRY_BUDGET_MS = 22_000;
 
 const baseInstruction =
   "أنت Zeta AI، مساعد عربي واضح وعملي. أجب بلغة المستخدم، ويفضل العربية الفصحى السهلة عند الكتابة بالعربية. " +
@@ -316,6 +317,8 @@ export async function POST(request: Request) {
               !received &&
               !closed &&
               !upstream.signal.aborted &&
+              // Leave time for the OpenRouter fallback inside the 45 s budget.
+              Date.now() - requestStarted < GEMINI_RETRY_BUDGET_MS &&
               !(error instanceof Error && error.message === "blocked_output"),
           ));
         } catch (geminiError) {

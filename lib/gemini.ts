@@ -76,10 +76,14 @@ export function isRetryable(error: unknown): boolean {
   return status === 0 || status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
 }
 
-/** Errors that mean the model itself is unusable, so the next model should be tried. */
+/**
+ * Errors that mean the model itself is unusable right now, so the next model
+ * should be tried instead of the next key: bad request or unknown model, and
+ * 503 "model is experiencing high demand", which affects every key equally.
+ */
 function isModelError(error: unknown): boolean {
   const status = errorStatus(error);
-  return status === 400 || status === 404;
+  return status === 400 || status === 404 || status === 503;
 }
 
 export type GeminiAttempt = { client: GoogleGenAI; model: string; key: number; keyName: string };

@@ -34,7 +34,7 @@ test("fallback model is added only when it differs", () =>
     assert.deepEqual(modelChain(false), ["m-fast"]);
   }));
 
-test("rotates to the next key on 429 and 503", () =>
+test("rotates to the next key on 429 and 500", () =>
   withEnv(
     { GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "c", GEMINI_MODEL: "m", GEMINI_FALLBACK_MODEL: "m" },
     async () => {
@@ -42,7 +42,7 @@ test("rotates to the next key on 429 and 503", () =>
       const result = await withGemini(false, async () => {
         calls += 1;
         if (calls === 1) throw failure(429);
-        if (calls === 2) throw failure(503);
+        if (calls === 2) throw failure(500);
         return "ok";
       });
       assert.equal(result.value, "ok");
@@ -110,3 +110,24 @@ test("error descriptions never contain the API key", async () => {
   assert.match(text, /generate_requests_per_day/);
   assert.doesNotMatch(text, /AIza|secret123/);
 });
+
+test("a 503 overload skips the remaining keys and goes straight to the fallback model", () =>
+  withEnv(
+    {
+      GEMINI_API_KEY: "a",
+      GEMINI_API_KEY1: "b",
+      GEMINI_API_KEY2: "c",
+      GEMINI_REASONING_MODEL: "deep",
+      GEMINI_FALLBACK_MODEL: "lite",
+    },
+    async () => {
+      const seen: string[] = [];
+      const result = await withGemini(true, async ({ model }) => {
+        seen.push(model);
+        if (model === "deep") throw failure(503);
+        return "ok";
+      });
+      assert.equal(result.model, "lite");
+      assert.deepEqual(seen, ["deep", "lite"]);
+    },
+  ));
