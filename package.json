@@ -43,5 +43,10 @@
     "@types/react-dom": "^19.2.3",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "katex": "$katex",
+    "uuid": "^11.1.1",
+    "image-size": "^2.0.3"
   }
 }
