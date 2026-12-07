@@ -99,3 +99,14 @@ test("daily limit reads DAILY_AI_LIMIT with a safe default", () =>
     process.env.DAILY_AI_LIMIT = "nonsense";
     assert.equal(dailyAiLimit(), 150);
   }));
+
+test("error descriptions never contain the API key", async () => {
+  const { describeError } = await import("../lib/gemini");
+  const text = describeError(
+    new Error(
+      '{"error":{"code":429,"message":"Quota exceeded for metric generate_requests_per_day, key AIzaSyA1234567890abcdefghijklmnopqrstuv","status":"RESOURCE_EXHAUSTED"}} ?key=secret123',
+    ),
+  );
+  assert.match(text, /generate_requests_per_day/);
+  assert.doesNotMatch(text, /AIza|secret123/);
+});

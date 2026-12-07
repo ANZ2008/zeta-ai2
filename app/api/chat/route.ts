@@ -2,7 +2,7 @@ import { recordUsage } from "../../../lib/usage";
 import { after } from "next/server";
 import { retrievePages, sourceText, type SourcePage } from "../../../lib/learning";
 import { getServerSupabase, getUserSupabase } from "../../../lib/supabase";
-import { errorStatus, hasGeminiKey, primaryModel, withGemini } from "../../../lib/gemini";
+import { describeError, errorStatus, hasGeminiKey, primaryModel, withGemini } from "../../../lib/gemini";
 import { assertDailyQuota, DAILY_LIMIT_MESSAGE } from "../../../lib/quota";
 
 export const runtime = "nodejs";
@@ -358,7 +358,11 @@ export async function POST(request: Request) {
         }
       } catch (error) {
         const status = errorStatus(error);
-        console.error("Gemini response failed", { status, reason: upstream.signal.aborted ? "timeout" : "upstream" });
+        console.error("Gemini response failed", {
+          status,
+          reason: upstream.signal.aborted ? "timeout" : "upstream",
+          detail: describeError(error),
+        });
         emit({
           error: upstream.signal.aborted
             ? "استغرق الرد وقتًا أطول من المتوقع. أعد المحاولة أو اختصر السؤال."

@@ -13,10 +13,34 @@ import { GoogleGenAI } from "@google/genai";
 const DEFAULT_FAST_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_DEEP_MODEL = "gemini-3.8-flash";
 
+const KEY_NAMES = ["GEMINI_API_KEY", ...Array.from({ length: 9 }, (_, i) => `GEMINI_API_KEY${i + 1}`), "API_KEY"];
+
+/** Configured keys with the name of the variable each came from, duplicates removed. */
+function keyEntries(): { name: string; key: string }[] {
+  const seen = new Set<string>();
+  const entries: { name: string; key: string }[] = [];
+  for (const name of KEY_NAMES) {
+    const key = process.env[name]?.trim();
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      entries.push({ name, key });
+    }
+  }
+  return entries;
+}
+
 export function geminiKeys(): string[] {
-  const names = ["GEMINI_API_KEY", ...Array.from({ length: 9 }, (_, i) => `GEMINI_API_KEY${i + 1}`), "API_KEY"];
-  const keys = names.map((name) => process.env[name]?.trim()).filter((key): key is string => Boolean(key));
-  return [...new Set(keys)];
+  return keyEntries().map((entry) => entry.key);
+}
+
+/** Short, secret-free description of a Gemini error for the logs (which quota, which reason). */
+export function describeError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : JSON.stringify(error ?? "");
+  return (raw || "")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[key]")
+    .replace(/key=[^&\s"]+/gi, "key=[key]")
+    .replace(/\s+/g, " ")
+    .slice(0, 600);
 }
 
 export function hasGeminiKey(): boolean {
@@ -58,16 +82,18 @@ function isModelError(error: unknown): boolean {
   return status === 400 || status === 404;
 }
 
-export type GeminiAttempt = { client: GoogleGenAI; model: string; key: number };
+export type GeminiAttempt = { client: GoogleGenAI; model: string; key: number; keyName: string };
 
 /** Every (model, key) pair in the order they should be tried. */
 export function attemptPlan(deep: boolean): GeminiAttempt[] {
-  const keys = geminiKeys();
-  if (!keys.length) return [];
-  const offset = Math.floor(Math.random() * keys.length);
-  const rotated = keys.map((_, i) => keys[(i + offset) % keys.length]);
-  const clients = rotated.map((apiKey) => new GoogleGenAI({ apiKey }));
-  return modelChain(deep).flatMap((model) => clients.map((client, key) => ({ client, model, key })));
+  const entries = keyEntries();
+  if (!entries.length) return [];
+  const offset = Math.floor(Math.random() * entries.length);
+  const rotated = entries.map((_, i) => entries[(i + offset) % entries.length]);
+  const clients = rotated.map(({ key }) => new GoogleGenAI({ apiKey: key }));
+  return modelChain(deep).flatMap((model) =>
+    clients.map((client, key) => ({ client, model, key, keyName: rotated[key].name })),
+  );
 }
 
 /**
@@ -92,11 +118,21 @@ export async function withGemini<T>(
       if (!shouldRetry(error)) throw error;
       if (isModelError(error)) {
         skipModel = attempt.model;
-        console.warn("gemini_model_unavailable", { model: attempt.model, status: errorStatus(error) });
+        console.warn("gemini_model_unavailable", {
+          model: attempt.model,
+          keyName: attempt.keyName,
+          status: errorStatus(error),
+          detail: describeError(error),
+        });
         continue;
       }
       if (!isRetryable(error)) throw error;
-      console.warn("gemini_retry", { model: attempt.model, key: attempt.key, status: errorStatus(error) });
+      console.warn("gemini_retry", {
+        model: attempt.model,
+        keyName: attempt.keyName,
+        status: errorStatus(error),
+        detail: describeError(error),
+      });
     }
   }
   throw lastError;
