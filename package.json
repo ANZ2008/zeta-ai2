@@ -12,7 +12,10 @@
     "check": "tsc --noEmit",
     "postinstall": "node scripts/copy-pdf-worker.mjs",
     "test:study": "node --test tests/study.test.cjs",
-    "test:learning": "node --import tsx --test tests/learning.test.ts"
+    "test:learning": "node --import tsx --test tests/learning.test.ts",
+    "test:gemini": "node --import tsx --test tests/gemini.test.ts",
+    "test:coaching": "node --import tsx --test tests/coaching.test.ts",
+    "test": "npm run test:study && npm run test:learning && npm run test:coaching && npm run test:gemini"
   },
   "dependencies": {
     "@fontsource-variable/cairo": "^5.3.0",

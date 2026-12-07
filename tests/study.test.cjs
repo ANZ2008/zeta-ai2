@@ -42,9 +42,12 @@ test("upstream errors are displayed even after a partial reply",async()=>{
  await assert.rejects(readChatStream(new Response('{"text":"جزء"}\n{"error":"حصة غير متاحة"}\n'),()=>{}),/حصة/);
  await assert.rejects(readChatStream(new Response("Bad gateway",{status:502}),()=>{}),/502/);
 });
-function server(create,user={id:"test-user",is_anonymous:false}){
+function server(create,user={id:"test-user",is_anonymous:false},quota=async()=>{}){
+ const genai={GoogleGenAI:class{constructor(){this.models={generateContentStream:create};}}};
  return load("app/api/chat/route.ts",{
-  "@google/genai":{GoogleGenAI:class{constructor(){this.models={generateContentStream:create};}}},
+  "@google/genai":genai,
+  "../../../lib/gemini":load("lib/gemini.ts",{"@google/genai":genai}),
+  "../../../lib/quota":{assertDailyQuota:quota,DAILY_LIMIT_MESSAGE:"الحد اليومي"},
   "../../../lib/usage":{recordUsage:async()=>{}},
   "../../../lib/learning":{retrievePages:()=>[],sourceText:()=>""},
   "next/server":{after:()=>{}},
@@ -67,4 +70,16 @@ test("server provider failures terminate the stream with actionable errors",asyn
  const old=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="test-only";
  try{const {POST}=server(async()=>{throw {status:429};});await assert.rejects(readChatStream(await POST(req()),()=>{}),/حصة/);}
  finally{if(old===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=old;}
+});
+test("server refuses requests after the daily limit without contacting the model",async()=>{
+ const old=process.env.GEMINI_API_KEY;process.env.GEMINI_API_KEY="test-only";
+ try{let called=false;const {POST}=server(async()=>{called=true;},undefined,async()=>{throw new Error("وصلت إلى الحد اليومي");});
+  const r=await POST(req());assert.equal(r.status,429);assert.match((await r.json()).error,/الحد اليومي/);assert.equal(called,false);}
+ finally{if(old===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=old;}
+});
+test("server retries another key when the first is rate limited",async()=>{
+ const saved={a:process.env.GEMINI_API_KEY,b:process.env.GEMINI_API_KEY1};process.env.GEMINI_API_KEY="k1";process.env.GEMINI_API_KEY1="k2";
+ try{let calls=0;const {POST}=server(async()=>{calls++;if(calls===1)throw {status:429};return (async function*(){yield {text:"نجح"};})();});
+  let text="";await readChatStream(await POST(req()),t=>text+=t);assert.equal(text,"نجح");assert.equal(calls,2);}
+ finally{for(const [k,v] of [["GEMINI_API_KEY",saved.a],["GEMINI_API_KEY1",saved.b]]){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
