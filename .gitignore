@@ -1,0 +1,16 @@
+node_modules
+.next
+.vercel
+.env*
+!.env.example
+*.log
+coverage
+dist
+
+reference/
+qa-support/
+components/.*-ui.cjs
+*.zip
+*.tsbuildinfo
+
+qa-output/
