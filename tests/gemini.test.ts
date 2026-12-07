@@ -21,9 +21,12 @@ function withEnv(values: Record<string, string | undefined>, run: () => Promise<
 const failure = (status: number) => Object.assign(new Error("fail " + status), { status });
 
 test("collects numbered keys and removes duplicates", () =>
-  withEnv({ GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "a", GEMINI_API_KEY5: " c ", API_KEY: undefined }, () => {
-    assert.deepEqual(geminiKeys().sort(), ["a", "b", "c"]);
-  }));
+  withEnv(
+    { GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "a", GEMINI_API_KEY5: " c ", API_KEY: undefined },
+    () => {
+      assert.deepEqual(geminiKeys().sort(), ["a", "b", "c"]);
+    },
+  ));
 
 test("fallback model is added only when it differs", () =>
   withEnv({ GEMINI_MODEL: "m-fast", GEMINI_REASONING_MODEL: "m-deep", GEMINI_FALLBACK_MODEL: "m-fast" }, () => {
@@ -32,45 +35,60 @@ test("fallback model is added only when it differs", () =>
   }));
 
 test("rotates to the next key on 429 and 503", () =>
-  withEnv({ GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "c", GEMINI_MODEL: "m", GEMINI_FALLBACK_MODEL: "m" }, async () => {
-    let calls = 0;
-    const result = await withGemini(false, async () => {
-      calls += 1;
-      if (calls === 1) throw failure(429);
-      if (calls === 2) throw failure(503);
-      return "ok";
-    });
-    assert.equal(result.value, "ok");
-    assert.equal(calls, 3);
-  }));
+  withEnv(
+    { GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "c", GEMINI_MODEL: "m", GEMINI_FALLBACK_MODEL: "m" },
+    async () => {
+      let calls = 0;
+      const result = await withGemini(false, async () => {
+        calls += 1;
+        if (calls === 1) throw failure(429);
+        if (calls === 2) throw failure(503);
+        return "ok";
+      });
+      assert.equal(result.value, "ok");
+      assert.equal(calls, 3);
+    },
+  ));
 
 test("moves to the fallback model when the primary is unavailable", () =>
-  withEnv({ GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_REASONING_MODEL: "deep", GEMINI_FALLBACK_MODEL: "lite" }, async () => {
-    const seen: string[] = [];
-    const result = await withGemini(true, async ({ model }) => {
-      seen.push(model);
-      if (model === "deep") throw failure(404);
-      return model;
-    });
-    assert.equal(result.model, "lite");
-    assert.deepEqual(seen, ["deep", "lite"]);
-  }));
+  withEnv(
+    { GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_REASONING_MODEL: "deep", GEMINI_FALLBACK_MODEL: "lite" },
+    async () => {
+      const seen: string[] = [];
+      const result = await withGemini(true, async ({ model }) => {
+        seen.push(model);
+        if (model === "deep") throw failure(404);
+        return model;
+      });
+      assert.equal(result.model, "lite");
+      assert.deepEqual(seen, ["deep", "lite"]);
+    },
+  ));
 
 test("stops retrying when the caller vetoes it", () =>
   withEnv({ GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_MODEL: "m", GEMINI_FALLBACK_MODEL: "m" }, async () => {
     let calls = 0;
     await assert.rejects(
-      withGemini(false, async () => {
-        calls += 1;
-        throw failure(503);
-      }, () => false),
+      withGemini(
+        false,
+        async () => {
+          calls += 1;
+          throw failure(503);
+        },
+        () => false,
+      ),
     );
     assert.equal(calls, 1);
   }));
 
 test("throws the last error when every key fails", () =>
   withEnv({ GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_MODEL: "m", GEMINI_FALLBACK_MODEL: "m" }, async () => {
-    await assert.rejects(withGemini(false, async () => { throw failure(429); }), /fail 429/);
+    await assert.rejects(
+      withGemini(false, async () => {
+        throw failure(429);
+      }),
+      /fail 429/,
+    );
   }));
 
 test("daily limit reads DAILY_AI_LIMIT with a safe default", () =>

@@ -1,2 +1,4 @@
 import AccountWorkspace from "../components/account-workspace";
-export default function Home(){return <AccountWorkspace/>;}
+export default function Home() {
+  return <AccountWorkspace />;
+}
