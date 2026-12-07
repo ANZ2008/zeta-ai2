@@ -100,6 +100,7 @@ function server(create, user = { id: "test-user", is_anonymous: false }, quota =
   return load("app/api/chat/route.ts", {
     "@google/genai": genai,
     "../../../lib/gemini": load("lib/gemini.ts", { "@google/genai": genai }),
+    "../../../lib/openrouter": load("lib/openrouter.ts"),
     "../../../lib/quota": { assertDailyQuota: quota, DAILY_LIMIT_MESSAGE: "الحد اليومي" },
     "../../../lib/usage": { recordUsage: async () => {} },
     "../../../lib/learning": { retrievePages: () => [], sourceText: () => "" },
@@ -207,6 +208,67 @@ test("server retries another key when the first is rate limited", async () => {
     for (const [k, v] of [
       ["GEMINI_API_KEY", saved.a],
       ["GEMINI_API_KEY1", saved.b],
+    ]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("server falls back to OpenRouter when every Gemini key is rate limited", async () => {
+  const saved = { g: process.env.GEMINI_API_KEY, o: process.env.OPENROUTER_API_KEY, fetch: global.fetch };
+  process.env.GEMINI_API_KEY = "k1";
+  process.env.OPENROUTER_API_KEY = "or-test";
+  let sent;
+  global.fetch = async (url, init) => {
+    sent = { url, body: JSON.parse(init.body), auth: init.headers.Authorization };
+    const sse =
+      ": OPENROUTER PROCESSING\n\n" +
+      'data: {"model":"free/model","choices":[{"delta":{"content":"رد "}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"احتياطي"}}],"usage":{"prompt_tokens":5,"completion_tokens":2}}\n\n' +
+      "data: [DONE]\n\n";
+    return new Response(sse, { status: 200 });
+  };
+  try {
+    const { POST } = server(async () => {
+      throw { status: 429 };
+    });
+    let text = "";
+    await readChatStream(await POST(req()), (t) => (text += t));
+    assert.equal(text, "رد احتياطي");
+    assert.equal(sent.url, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(sent.body.model, "openrouter/free");
+    assert.equal(sent.auth, "Bearer or-test");
+  } finally {
+    global.fetch = saved.fetch;
+    for (const [k, v] of [
+      ["GEMINI_API_KEY", saved.g],
+      ["OPENROUTER_API_KEY", saved.o],
+    ]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+test("server reports a clear error when Gemini and OpenRouter both fail", async () => {
+  const saved = { g: process.env.GEMINI_API_KEY, o: process.env.OPENROUTER_API_KEY, fetch: global.fetch };
+  process.env.GEMINI_API_KEY = "k1";
+  process.env.OPENROUTER_API_KEY = "or-test";
+  global.fetch = async () =>
+    new Response('{"error":{"message":"Rate limit exceeded: free-models-per-day"}}', { status: 429 });
+  try {
+    const { POST } = server(async () => {
+      throw { status: 429 };
+    });
+    await assert.rejects(
+      readChatStream(await POST(req()), () => {}),
+      /مشغول/,
+    );
+  } finally {
+    global.fetch = saved.fetch;
+    for (const [k, v] of [
+      ["GEMINI_API_KEY", saved.g],
+      ["OPENROUTER_API_KEY", saved.o],
     ]) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;

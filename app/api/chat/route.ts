@@ -3,6 +3,7 @@ import { after } from "next/server";
 import { retrievePages, sourceText, type SourcePage } from "../../../lib/learning";
 import { getServerSupabase, getUserSupabase } from "../../../lib/supabase";
 import { describeError, errorStatus, hasGeminiKey, primaryModel, withGemini } from "../../../lib/gemini";
+import { hasOpenRouterKey, OpenRouterError, streamOpenRouter } from "../../../lib/openrouter";
 import { assertDailyQuota, DAILY_LIMIT_MESSAGE } from "../../../lib/quota";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ const WINDOW_MS = 60_000;
 const REQUESTS_PER_WINDOW = 12;
 const MAX_MESSAGE_LENGTH = 20_000;
 const MAX_CONTEXT_LENGTH = 18_000;
+const GEMINI_RETRY_BUDGET_MS = 22_000;
 
 const baseInstruction =
   "أنت Zeta AI، مساعد عربي واضح وعملي. أجب بلغة المستخدم، ويفضل العربية الفصحى السهلة عند الكتابة بالعربية. " +
@@ -120,7 +122,7 @@ function buildContext(messages: ChatMessage[]): string {
 export async function GET() {
   return Response.json(
     {
-      configured: hasGeminiKey(),
+      configured: hasGeminiKey() || hasOpenRouterKey(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -146,7 +148,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "تم إرسال طلبات كثيرة خلال وقت قصير. انتظر دقيقة ثم حاول مجددًا." }, { status: 429 });
   }
 
-  if (!hasGeminiKey()) {
+  if (!hasGeminiKey() && !hasOpenRouterKey()) {
     return Response.json(
       { error: "المساعد يحتاج مفتاح Gemini. أضف GEMINI_API_KEY في إعدادات Vercel." },
       { status: 503 },
@@ -268,52 +270,76 @@ export async function POST(request: Request) {
       emit({ status: "connecting" });
       let received = false;
       try {
-        const { model: usedModel } = await withGemini(
-          deep,
-          async ({ client, model: attemptModel }) => {
-            const response = await client.models.generateContentStream({
-              model: attemptModel,
-              contents: input,
-              config: {
-                store: false,
-                abortSignal: upstream.signal,
-                httpOptions: { timeout: 42_000, retryOptions: { attempts: 1 } },
-                tools:
-                  "webSearch" in body && body.webSearch === true
-                    ? [{ googleSearch: {} }]
-                    : "calculate" in body && body.calculate === true
-                      ? [{ codeExecution: {} }]
-                      : undefined,
-                systemInstruction: customInstruction ? baseInstruction + "\n" + customInstruction : baseInstruction,
-                maxOutputTokens: 8192,
-                ...(/gemini-(3|4)/.test(attemptModel)
-                  ? {
-                      thinkingConfig: {
-                        thinkingLevel: (deep ? "HIGH" : "LOW") as import("@google/genai").ThinkingLevel,
-                      },
-                    }
-                  : {}),
-              },
-            });
-            for await (const chunk of response) {
-              if (closed) break;
-              if (chunk.usageMetadata) usage = chunk.usageMetadata;
-              if (chunk.text) {
-                if (firstTextMs === null) firstTextMs = Date.now() - requestStarted;
-                received = true;
-                fullText += chunk.text;
-                emit({ text: chunk.text });
+        const emitText = (text: string) => {
+          if (firstTextMs === null) firstTextMs = Date.now() - requestStarted;
+          received = true;
+          fullText += text;
+          emit({ text });
+        };
+        let usedModel: string;
+        try {
+          ({ model: usedModel } = await withGemini(
+            deep,
+            async ({ client, model: attemptModel }) => {
+              const response = await client.models.generateContentStream({
+                model: attemptModel,
+                contents: input,
+                config: {
+                  store: false,
+                  abortSignal: upstream.signal,
+                  httpOptions: { timeout: 42_000, retryOptions: { attempts: 1 } },
+                  tools:
+                    "webSearch" in body && body.webSearch === true
+                      ? [{ googleSearch: {} }]
+                      : "calculate" in body && body.calculate === true
+                        ? [{ codeExecution: {} }]
+                        : undefined,
+                  systemInstruction: customInstruction ? baseInstruction + "\n" + customInstruction : baseInstruction,
+                  maxOutputTokens: 8192,
+                  ...(/gemini-(3|4)/.test(attemptModel)
+                    ? {
+                        thinkingConfig: {
+                          thinkingLevel: (deep ? "HIGH" : "LOW") as import("@google/genai").ThinkingLevel,
+                        },
+                      }
+                    : {}),
+                },
+              });
+              for await (const chunk of response) {
+                if (closed) break;
+                if (chunk.usageMetadata) usage = chunk.usageMetadata;
+                if (chunk.text) emitText(chunk.text);
+                if (chunk.promptFeedback?.blockReason) throw new Error("blocked_output");
               }
-              if (chunk.promptFeedback?.blockReason) throw new Error("blocked_output");
-            }
-            if (!received) throw new Error("empty_output");
-          },
-          (error) =>
-            !received &&
-            !closed &&
-            !upstream.signal.aborted &&
-            !(error instanceof Error && error.message === "blocked_output"),
-        );
+              if (!received) throw new Error("empty_output");
+            },
+            (error) =>
+              !received &&
+              !closed &&
+              !upstream.signal.aborted &&
+              // Leave time for the OpenRouter fallback inside the 45 s budget.
+              Date.now() - requestStarted < GEMINI_RETRY_BUDGET_MS &&
+              !(error instanceof Error && error.message === "blocked_output"),
+          ));
+        } catch (geminiError) {
+          const blocked = geminiError instanceof Error && geminiError.message === "blocked_output";
+          if (received || closed || upstream.signal.aborted || blocked || !hasOpenRouterKey()) throw geminiError;
+          console.warn("gemini_failed_using_openrouter", {
+            status: errorStatus(geminiError),
+            detail: describeError(geminiError),
+          });
+          const fallback = await streamOpenRouter({
+            system: customInstruction ? baseInstruction + "\n" + customInstruction : baseInstruction,
+            input,
+            signal: upstream.signal,
+            onText: emitText,
+          });
+          usedModel = fallback.model;
+          usage = {
+            promptTokenCount: fallback.usage?.prompt_tokens,
+            candidatesTokenCount: fallback.usage?.completion_tokens,
+          };
+        }
         model = usedModel;
         const metrics = {
           model,
@@ -366,15 +392,17 @@ export async function POST(request: Request) {
         emit({
           error: upstream.signal.aborted
             ? "استغرق الرد وقتًا أطول من المتوقع. أعد المحاولة أو اختصر السؤال."
-            : status === 429
-              ? "حصة Gemini غير متاحة الآن. راجع حد الاستخدام والفوترة للمفتاح."
-              : status === 401 || status === 403
-                ? "مفتاح Gemini غير صالح أو لا يملك صلاحية النموذج."
-                : status === 400
-                  ? "إعداد النموذج غير متوافق مع Gemini. راجع GEMINI_MODEL في Vercel."
-                  : status === 404
-                    ? "النموذج غير متاح. راجع GEMINI_MODEL في إعدادات Vercel."
-                    : "تعذّر توليد الرد. أعد المحاولة؛ إن تكرر الخطأ راجع إعدادات النموذج والمفتاح.",
+            : error instanceof OpenRouterError
+              ? "المساعد مشغول الآن على كل الخدمات المتاحة. حاول بعد دقائق."
+              : status === 429
+                ? "حصة Gemini غير متاحة الآن. راجع حد الاستخدام والفوترة للمفتاح."
+                : status === 401 || status === 403
+                  ? "مفتاح Gemini غير صالح أو لا يملك صلاحية النموذج."
+                  : status === 400
+                    ? "إعداد النموذج غير متوافق مع Gemini. راجع GEMINI_MODEL في Vercel."
+                    : status === 404
+                      ? "النموذج غير متاح. راجع GEMINI_MODEL في إعدادات Vercel."
+                      : "تعذّر توليد الرد. أعد المحاولة؛ إن تكرر الخطأ راجع إعدادات النموذج والمفتاح.",
         });
       } finally {
         clearTimeout(timer);
